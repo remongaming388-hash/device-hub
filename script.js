@@ -1,11 +1,6 @@
 const API = "https://device-hub-backend-jygn.onrender.com";
 
-const loginForm = document.getElementById("loginForm");
-const adminSecret = document.getElementById("adminSecret");
-const loginBox = document.getElementById("loginBox");
-const dashboardBox = document.getElementById("dashboardBox");
-const loginMessage = document.getElementById("loginMessage");
-const requestList = document.getElementById("requestList");
+const $ = (id) => document.getElementById(id);
 
 let csrfToken = "";
 
@@ -23,48 +18,109 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.error || "Request failed");
+    throw new Error(data.error || `HTTP ${response.status}`);
   }
 
   return data;
 }
 
-loginForm.addEventListener("submit", async (event) => {
+
+// PUBLIC CONNECTION REQUEST
+
+$("connectionRequestForm").addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  loginMessage.textContent = "Logging in...";
+  const deviceName = $("requestDeviceName").value.trim();
+  const consent = $("requestConsent").checked;
+  const message = $("requestMessage");
+  const button = event.submitter;
+
+  if (!deviceName) {
+    message.textContent = "Device Name লিখুন।";
+    return;
+  }
+
+  if (!consent) {
+    message.textContent = "ডিভাইস মালিকের সম্মতি প্রয়োজন।";
+    return;
+  }
+
+  button.disabled = true;
+  message.textContent = "Request পাঠানো হচ্ছে...";
+
+  try {
+    const result = await api("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        device_name: deviceName,
+        consent: true
+      })
+    });
+
+    message.textContent =
+      `Request সফল হয়েছে! Request ID: ${result.id} | Status: ${result.status}`;
+
+    $("connectionRequestForm").reset();
+
+  } catch (error) {
+    message.textContent = "সমস্যা: " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+
+// ADMIN LOGIN
+
+$("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const message = $("loginMessage");
+  const button = event.submitter;
+  const secret = $("adminSecret").value;
+
+  button.disabled = true;
+  message.textContent = "Login হচ্ছে...";
 
   try {
     const result = await api("/api/admin/login", {
       method: "POST",
       body: JSON.stringify({
-        secret: adminSecret.value
+        secret: secret
       })
     });
 
     csrfToken = result.csrf_token;
-    adminSecret.value = "";
+    $("adminSecret").value = "";
 
-    loginBox.hidden = true;
-    dashboardBox.hidden = false;
+    $("loginBox").hidden = true;
+    $("dashboardBox").hidden = false;
 
-    loginMessage.textContent = "";
+    message.textContent = "";
+
     await loadRequests();
 
   } catch (error) {
-    loginMessage.textContent = error.message;
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 });
 
+
+// LOAD REQUESTS
+
 async function loadRequests() {
-  requestList.textContent = "Loading requests...";
+  const list = $("requestList");
+  list.textContent = "অনুরোধ লোড হচ্ছে...";
 
   try {
     const data = await api("/api/admin/requests");
-    requestList.replaceChildren();
 
-    if (!data.requests.length) {
-      requestList.textContent = "কোনো Connection Request নেই।";
+    list.replaceChildren();
+
+    if (!data.requests || data.requests.length === 0) {
+      list.textContent = "এখনো কোনো Connection Request আসেনি।";
       return;
     }
 
@@ -77,14 +133,22 @@ async function loadRequests() {
 
       const status = document.createElement("p");
       status.textContent = "Status: " + item.status;
+      status.className = "status " + item.status;
+
+      const id = document.createElement("small");
+      id.textContent = "Request ID: " + item.id;
 
       const date = document.createElement("small");
       date.textContent = new Date(item.created_at).toLocaleString();
 
-      card.append(name, status, date);
+      card.append(name, status, id, date);
 
       if (item.status === "pending") {
+        const buttons = document.createElement("div");
+        buttons.className = "actions";
+
         const allow = document.createElement("button");
+        allow.type = "button";
         allow.className = "primary";
         allow.textContent = "Allow";
 
@@ -93,66 +157,83 @@ async function loadRequests() {
         });
 
         const deny = document.createElement("button");
-        deny.className = "secondary";
+        deny.type = "button";
+        deny.className = "danger";
         deny.textContent = "Deny";
 
         deny.addEventListener("click", () => {
           decideRequest(item.id, "denied");
         });
 
-        card.append(allow, deny);
+        buttons.append(allow, deny);
+        card.append(buttons);
       }
 
-      requestList.append(card);
+      list.append(card);
     });
 
   } catch (error) {
-    requestList.textContent = error.message;
+    list.textContent = "সমস্যা: " + error.message;
+
+    if (error.message === "Unauthorized") {
+      csrfToken = "";
+      $("dashboardBox").hidden = true;
+      $("loginBox").hidden = false;
+      $("loginMessage").textContent = "আবার Admin Login করুন।";
+    }
   }
 }
 
+
+// APPROVE OR DENY
+
 async function decideRequest(id, decision) {
+  const confirmed = confirm(
+    decision === "approved"
+      ? "এই Connection Request অনুমোদন করবেন?"
+      : "এই Connection Request প্রত্যাখ্যান করবেন?"
+  );
+
+  if (!confirmed) return;
+
   try {
     await api(`/api/admin/requests/${id}/decision`, {
       method: "POST",
-      body: JSON.stringify({ decision })
+      body: JSON.stringify({
+        decision: decision
+      })
     });
 
     await loadRequests();
 
   } catch (error) {
-    alert(error.message);
+    alert("সমস্যা: " + error.message);
   }
 }
 
-document.getElementById("refreshRequests")
-  .addEventListener("click", loadRequests);
 
-document.getElementById("logoutButton")
-  .addEventListener("click", async () => {
-    try {
-      await api("/api/admin/logout", {
-        method: "POST",
-        body: JSON.stringify({})
-      });
+// REFRESH
 
-      csrfToken = "";
-      dashboardBox.hidden = true;
-      loginBox.hidden = false;
-      loginMessage.textContent = "Logged out successfully.";
+$("refreshRequests").addEventListener("click", loadRequests);
 
-    } catch (error) {
-      alert(error.message);
-    }
-  });
 
-function openAddMessage() {
-  alert("Device pairing feature পরবর্তী ধাপে যুক্ত হবে।");
-}
+// LOGOUT
 
-document.getElementById("addDevice")
-  .addEventListener("click", openAddMessage);
+$("logoutButton").addEventListener("click", async () => {
+  try {
+    await api("/api/admin/logout", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
 
-document.getElementById("emptyAdd")
-  .addEventListener("click", openAddMessage);
-      
+    csrfToken = "";
+
+    $("dashboardBox").hidden = true;
+    $("loginBox").hidden = false;
+    $("loginMessage").textContent = "Logout সফল হয়েছে।";
+
+  } catch (error) {
+    alert("Logout সমস্যা: " + error.message);
+  }
+});
+
