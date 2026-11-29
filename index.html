@@ -1,98 +1,170 @@
 
-<!doctype html>
+<!DOCTYPE html>
 <html lang="bn">
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050b08">
   <title>DEVICE HUB | HACKER REMON</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">DH</span>
-      <div>
-        <b>DEVICE HUB</b>
-        <small>HACKER REMON EDITION</small>
-      </div>
+
+<header class="topbar">
+  <a class="brand" href="#">
+    <span class="brand-mark">DH</span>
+    <span>
+      <b>DEVICE HUB</b>
+      <small>HACKER REMON EDITION</small>
+    </span>
+  </a>
+  <a class="secondary" href="#admin">ADMIN</a>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="eyebrow">DEVICE MANAGEMENT PANEL</p>
+    <h1>Welcome to <span>DEVICE HUB</span></h1>
+    <p class="muted">
+      নিজের বা অনুমতিপ্রাপ্ত Android ডিভাইস নিরাপদে পরিচালনা করুন।
+    </p>
+
+    <div class="actions">
+      <a class="primary" href="#connection">＋ ডিভাইস যুক্ত করুন</a>
+      <a class="secondary" href="#devices">ড্যাশবোর্ড দেখুন</a>
     </div>
-    <a class="secondary" href="#admin">ADMIN</a>
-  </header>
+  </section>
 
-  <main class="wrap">
-    <section class="hero">
-      <p class="eyebrow">DEVICE MANAGEMENT PANEL</p>
-      <h1>Welcome to <span>DEVICE HUB</span></h1>
-      <p class="muted">নিজের বা অনুমতিপ্রাপ্ত Android ডিভাইস নিরাপদে পরিচালনা করুন।</p>
-      <div class="actions">
-        <button id="addDevice" class="primary">＋ ডিভাইস যুক্ত করুন</button>
-        <a class="secondary" href="#devices">ড্যাশবোর্ড দেখুন</a>
+  <section class="notice">
+    <b>নিরাপত্তা নোট</b>
+    <p>
+      ডিভাইস সংযোগের অনুরোধ গ্রহণ ও অনুমোদনের জন্য
+      ব্যবহারকারীর সম্মতি প্রয়োজন। কোনো অনুমতি গোপনে চালু হবে না।
+    </p>
+  </section>
+
+  <section id="connection" class="panel">
+    <p class="eyebrow">DEVICE PAIRING</p>
+    <h2>Send Connection Request</h2>
+    <p class="muted">
+      নিজের অথবা মালিকের অনুমতিপ্রাপ্ত ডিভাইসের জন্য অনুরোধ পাঠান।
+    </p>
+
+    <form id="connectionRequestForm">
+      <label for="requestDeviceName">Device Name</label>
+      <input
+        id="requestDeviceName"
+        type="text"
+        maxlength="100"
+        placeholder="যেমন: My Android Phone"
+        required
+      >
+
+      <label class="consent-label">
+        <input id="requestConsent" type="checkbox" required>
+        আমি ডিভাইসটির মালিক অথবা মালিকের অনুমতি নিয়ে অনুরোধ পাঠাচ্ছি।
+      </label>
+
+      <button class="primary" type="submit">
+        Send Connection Request
+      </button>
+    </form>
+
+    <p id="requestMessage" class="message" aria-live="polite"></p>
+  </section>
+
+  <section id="devices">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">OVERVIEW</p>
+        <h2>My Devices</h2>
       </div>
-    </section>
+      <span class="count">0 CONNECTED</span>
+    </div>
 
-    <section class="notice">
-      <b>নিরাপত্তা নোট</b>
-      <p>ডিভাইস সংযোগের অনুরোধ গ্রহণ ও অনুমোদনের জন্য ব্যবহারকারীর সম্মতি প্রয়োজন। কোনো অনুমতি গোপনে চালু হবে না।</p>
-    </section>
+    <div class="empty">
+      <div class="phone-icon">▯</div>
+      <h3>এখনো কোনো ডিভাইস যুক্ত হয়নি</h3>
+      <p class="muted">
+        Companion App ও অনুমতিপ্রাপ্ত Pairing পরবর্তী ধাপে যুক্ত হবে।
+      </p>
+      <a class="primary" href="#connection">প্রথম ডিভাইস যুক্ত করুন</a>
+    </div>
+  </section>
 
-    <section id="devices">
+  <section class="grid">
+    <article class="tile">
+      <span>⌖</span>
+      <h3>Live Location</h3>
+      <p>ব্যবহারকারীর অনুমতি ছাড়া চালু হবে না।</p>
+    </article>
+
+    <article class="tile">
+      <span>▣</span>
+      <h3>Screen Sharing</h3>
+      <p>দৃশ্যমান Screen Capture অনুমতি প্রয়োজন।</p>
+    </article>
+
+    <article class="tile">
+      <span>◉</span>
+      <h3>Camera Session</h3>
+      <p>ব্যবহারকারী নিজে শুরু করলে তবেই কাজ করবে।</p>
+    </article>
+
+    <article class="tile">
+      <span>▤</span>
+      <h3>Device Information</h3>
+      <p>সমর্থিত সাধারণ ডিভাইস তথ্য দেখাবে।</p>
+    </article>
+  </section>
+
+  <section id="admin" class="admin-panel">
+    <p class="eyebrow">SECURE ADMINISTRATION</p>
+    <h2>Admin Panel</h2>
+
+    <div id="loginBox">
+      <p class="muted">Admin Secret দিয়ে লগইন করুন।</p>
+
+      <form id="loginForm">
+        <label for="adminSecret">Admin Secret</label>
+        <input
+          id="adminSecret"
+          type="password"
+          autocomplete="current-password"
+          placeholder="Enter Admin Secret"
+          required
+        >
+        <button class="primary" type="submit">Admin Login</button>
+      </form>
+
+      <p id="loginMessage" class="message" aria-live="polite"></p>
+    </div>
+
+    <div id="dashboardBox" hidden>
       <div class="section-head">
-        <div>
-          <p class="eyebrow">OVERVIEW</p>
-          <h2>My Devices</h2>
-        </div>
-        <span class="count">0 CONNECTED</span>
-      </div>
-      <div class="empty">
-        <div class="phone-icon">▯</div>
-        <h3>এখনো কোনো ডিভাইস যুক্ত হয়নি</h3>
-        <p class="muted">অনুমোদিত Pairing ও Companion App পরবর্তী ধাপে যুক্ত হবে।</p>
-        <button class="primary" id="emptyAdd">প্রথম ডিভাইস যুক্ত করুন</button>
-      </div>
-    </section>
-
-    <section class="grid">
-      <article class="tile"><span>⌖</span><h3>Live Location</h3><p>ব্যবহারকারীর অনুমতি ছাড়া চালু হবে না।</p></article>
-      <article class="tile"><span>▣</span><h3>Screen Sharing</h3><p>দৃশ্যমান Screen Capture অনুমতি প্রয়োজন।</p></article>
-      <article class="tile"><span>◉</span><h3>Camera Session</h3><p>ব্যবহারকারী নিজে শুরু করলে তবেই কাজ করবে।</p></article>
-      <article class="tile"><span>▤</span><h3>Device Information</h3><p>সমর্থিত সাধারণ ডিভাইস তথ্য দেখাবে।</p></article>
-    </section>
-
-    <section id="admin" class="admin-panel">
-      <p class="eyebrow">SECURE ADMINISTRATION</p>
-      <h2>Admin Panel</h2>
-
-      <div id="loginBox">
-        <p class="muted">Admin Secret দিয়ে লগইন করুন।</p>
-        <form id="loginForm">
-          <label for="adminSecret">Admin Secret</label>
-          <input id="adminSecret" type="password"
-            autocomplete="current-password"
-            placeholder="Enter Admin Secret" required>
-          <button class="primary" type="submit">Admin Login</button>
-        </form>
-        <p id="loginMessage" class="message"></p>
+        <h3>Connection Requests</h3>
+        <button id="refreshRequests" class="secondary" type="button">
+          Refresh
+        </button>
       </div>
 
-      <div id="dashboardBox" hidden>
-        <div class="section-head">
-          <h3>Connection Requests</h3>
-          <button id="refreshRequests" class="secondary">Refresh</button>
-        </div>
-        <div id="requestList">
-          <p class="muted">অনুরোধ লোড হচ্ছে...</p>
-        </div>
-        <button id="logoutButton" class="secondary">Logout</button>
+      <div id="requestList">
+        <p class="muted">অনুরোধ লোড হচ্ছে...</p>
       </div>
-    </section>
-  </main>
 
-  <footer>
-    © 2026 DEVICE HUB · HACKER REMON ·
-    <a href="https://t.me/hackerremon999">Telegram Contact</a>
-  </footer>
+      <button id="logoutButton" class="secondary" type="button">
+        Logout
+      </button>
+    </div>
+  </section>
 
-  <script src="script.js"></script>
+</main>
+
+<footer>
+  © 2026 DEVICE HUB · HACKER REMON
+</footer>
+
+<script src="script.js"></script>
 </body>
 </html>
