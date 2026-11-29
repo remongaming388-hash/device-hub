@@ -1,4 +1,3 @@
-
 import os
 import hmac
 import secrets
@@ -6,14 +5,16 @@ import logging
 import psycopg2
 
 from flask import Flask, jsonify, request, session
+from datetime import timedelta
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO)
 
-app.secret_key = os.environ.get("SESSION_SECRET")
-
-if not app.secret_key:
+SESSION_SECRET = os.environ.get("SESSION_SECRET")
+if not SESSION_SECRET:
     raise RuntimeError("SESSION_SECRET is missing")
+
+app.secret_key = SESSION_SECRET
 
 FRONTEND_ORIGIN = "https://device-hub-qrhv.onrender.com"
 
@@ -22,8 +23,45 @@ app.config.update(
     SESSION_COOKIE_SECURE=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_NAME="device_hub_session",
-    PERMANENT_SESSION_LIFETIME=1800
+    PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+    MAX_CONTENT_LENGTH=16 * 1024
 )
+
+
+def get_db():
+    database_url = os.environ.get("DATABASE_URL")
+
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is missing")
+
+    return psycopg2.connect(database_url)
+
+
+def init_db():
+    conn = get_db()
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS connection_requests (
+                    id SERIAL PRIMARY KEY,
+                    device_name VARCHAR(100) NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                    consent BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            cur.execute("""
+                ALTER TABLE connection_requests
+                ADD COLUMN IF NOT EXISTS consent
+                BOOLEAN NOT NULL DEFAULT FALSE
+            """)
+
+        conn.commit()
+
+    finally:
+        conn.close()
 
 
 @app.after_request
@@ -44,30 +82,6 @@ def add_cors(response):
     return response
 
 
-def get_db():
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is missing")
-    return psycopg2.connect(url)
-
-
-def init_db():
-    conn = get_db()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS connection_requests (
-                    id SERIAL PRIMARY KEY,
-                    device_name VARCHAR(100) NOT NULL,
-                    status VARCHAR(20) NOT NULL DEFAULT 'pending',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-        conn.commit()
-    finally:
-        conn.close()
-
-
 def valid_origin():
     return request.headers.get("Origin") == FRONTEND_ORIGIN
 
@@ -81,7 +95,8 @@ def csrf_required():
     expected = session.get("csrf_token", "")
 
     return bool(expected) and hmac.compare_digest(
-        supplied.encode(), expected.encode()
+        supplied.encode(),
+        expected.encode()
     )
 
 
@@ -98,17 +113,24 @@ def health():
     try:
         conn = get_db()
         conn.close()
+
         return jsonify({
             "status": "ok",
             "database": "connected"
         })
+
     except Exception:
         app.logger.exception("Database health check failed")
-        return jsonify({"status": "error"}), 503
+
+        return jsonify({
+            "status": "error",
+            "database": "unavailable"
+        }), 503
 
 
 @app.route("/api/requests", methods=["POST", "OPTIONS"])
 def create_request():
+
     if request.method == "OPTIONS":
         return "", 204
 
@@ -116,19 +138,34 @@ def create_request():
         return jsonify({"error": "Invalid origin"}), 403
 
     data = request.get_json(silent=True) or {}
-    device_name = str(data.get("device_name", "")).strip()
+
+    device_name = str(
+        data.get("device_name", "")
+    ).strip()
+
+    consent = data.get("consent")
 
     if not device_name or len(device_name) > 100:
-        return jsonify({"error": "Invalid device name"}), 400
+        return jsonify({
+            "error": "Device name must be 1-100 characters"
+        }), 400
+
+    if consent is not True:
+        return jsonify({
+            "error": "Device owner consent is required"
+        }), 400
 
     conn = get_db()
+
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                INSERT INTO connection_requests (device_name)
-                VALUES (%s)
+                INSERT INTO connection_requests
+                (device_name, consent)
+                VALUES (%s, %s)
                 RETURNING id, status, created_at
-            """, (device_name,))
+            """, (device_name, True))
+
             row = cur.fetchone()
 
         conn.commit()
@@ -138,12 +175,14 @@ def create_request():
             "status": row[1],
             "created_at": row[2].isoformat()
         }), 201
+
     finally:
         conn.close()
 
 
 @app.route("/api/admin/login", methods=["POST", "OPTIONS"])
 def admin_login():
+
     if request.method == "OPTIONS":
         return "", 204
 
@@ -151,15 +190,20 @@ def admin_login():
         return jsonify({"error": "Invalid origin"}), 403
 
     data = request.get_json(silent=True) or {}
+
     supplied = str(data.get("secret", ""))
     expected = os.environ.get("ADMIN_SECRET", "")
 
     if not expected or not hmac.compare_digest(
-        supplied.encode(), expected.encode()
+        supplied.encode(),
+        expected.encode()
     ):
-        return jsonify({"error": "Invalid credentials"}), 401
+        return jsonify({
+            "error": "Invalid credentials"
+        }), 401
 
     session.clear()
+
     session["admin_authenticated"] = True
     session["csrf_token"] = secrets.token_urlsafe(32)
     session.permanent = True
@@ -170,23 +214,9 @@ def admin_login():
     })
 
 
-@app.route("/api/admin/logout", methods=["POST", "OPTIONS"])
-def admin_logout():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    if not valid_origin():
-        return jsonify({"error": "Invalid origin"}), 403
-
-    if not admin_required() or not csrf_required():
-        return jsonify({"error": "Unauthorized"}), 401
-
-    session.clear()
-    return jsonify({"status": "logged_out"})
-
-
 @app.route("/api/admin/requests", methods=["GET", "OPTIONS"])
 def list_requests():
+
     if request.method == "OPTIONS":
         return "", 204
 
@@ -194,6 +224,7 @@ def list_requests():
         return jsonify({"error": "Unauthorized"}), 401
 
     conn = get_db()
+
     try:
         with conn.cursor() as cur:
             cur.execute("""
@@ -202,6 +233,7 @@ def list_requests():
                 ORDER BY id DESC
                 LIMIT 100
             """)
+
             rows = cur.fetchall()
 
         return jsonify({
@@ -215,6 +247,7 @@ def list_requests():
                 for row in rows
             ]
         })
+
     finally:
         conn.close()
 
@@ -224,6 +257,7 @@ def list_requests():
     methods=["POST", "OPTIONS"]
 )
 def decide_request(request_id):
+
     if request.method == "OPTIONS":
         return "", 204
 
@@ -237,35 +271,63 @@ def decide_request(request_id):
     decision = data.get("decision")
 
     if decision not in ("approved", "denied"):
-        return jsonify({"error": "Invalid decision"}), 400
+        return jsonify({
+            "error": "Invalid decision"
+        }), 400
 
     conn = get_db()
+
     try:
         with conn.cursor() as cur:
             cur.execute("""
                 UPDATE connection_requests
                 SET status = %s
-                WHERE id = %s AND status = 'pending'
+                WHERE id = %s
+                AND status = 'pending'
                 RETURNING id, status
             """, (decision, request_id))
+
             row = cur.fetchone()
 
         conn.commit()
 
         if row is None:
-            return jsonify({"error": "Request not found"}), 404
+            return jsonify({
+                "error": "Request not found or already decided"
+            }), 404
 
         return jsonify({
             "id": row[0],
             "status": row[1]
         })
+
     finally:
         conn.close()
 
 
+@app.route("/api/admin/logout", methods=["POST", "OPTIONS"])
+def admin_logout():
+
+    if request.method == "OPTIONS":
+        return "", 204
+
+    if not valid_origin():
+        return jsonify({"error": "Invalid origin"}), 403
+
+    if not admin_required() or not csrf_required():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    session.clear()
+
+    return jsonify({
+        "status": "logged_out"
+    })
+
+
 try:
     init_db()
-    app.logger.info("Database initialized")
+    app.logger.info("Database initialized successfully")
+
 except Exception:
     app.logger.exception("Database initialization failed")
 
