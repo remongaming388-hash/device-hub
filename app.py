@@ -1,20 +1,54 @@
 
 import os
 import hmac
+import secrets
 import logging
 import psycopg2
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, session
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO)
 
+app.secret_key = os.environ.get("SESSION_SECRET")
+
+if not app.secret_key:
+    raise RuntimeError("SESSION_SECRET is missing")
+
+FRONTEND_ORIGIN = "https://device-hub-qrhv.onrender.com"
+
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_NAME="device_hub_session",
+    PERMANENT_SESSION_LIFETIME=1800
+)
+
+
+@app.after_request
+def add_cors(response):
+    origin = request.headers.get("Origin")
+
+    if origin == FRONTEND_ORIGIN:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Headers"] = (
+            "Content-Type, X-CSRF-Token"
+        )
+        response.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, OPTIONS"
+        )
+        response.headers["Vary"] = "Origin"
+
+    return response
+
 
 def get_db():
-    database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
+    url = os.environ.get("DATABASE_URL")
+    if not url:
         raise RuntimeError("DATABASE_URL is missing")
-    return psycopg2.connect(database_url)
+    return psycopg2.connect(url)
 
 
 def init_db():
@@ -34,17 +68,24 @@ def init_db():
         conn.close()
 
 
+def valid_origin():
+    return request.headers.get("Origin") == FRONTEND_ORIGIN
+
+
 def admin_required():
-    expected = os.environ.get("ADMIN_SECRET", "")
-    supplied = request.headers.get("X-Admin-Key", "")
+    return session.get("admin_authenticated") is True
+
+
+def csrf_required():
+    supplied = request.headers.get("X-CSRF-Token", "")
+    expected = session.get("csrf_token", "")
 
     return bool(expected) and hmac.compare_digest(
-        expected.encode(),
-        supplied.encode()
+        supplied.encode(), expected.encode()
     )
 
 
-@app.route("/")
+@app.route("/", methods=["GET"])
 def home():
     return jsonify({
         "name": "DEVICE HUB BACKEND",
@@ -52,7 +93,7 @@ def home():
     })
 
 
-@app.route("/health")
+@app.route("/health", methods=["GET"])
 def health():
     try:
         conn = get_db()
@@ -66,15 +107,19 @@ def health():
         return jsonify({"status": "error"}), 503
 
 
-@app.route("/api/requests", methods=["POST"])
+@app.route("/api/requests", methods=["POST", "OPTIONS"])
 def create_request():
+    if request.method == "OPTIONS":
+        return "", 204
+
+    if not valid_origin():
+        return jsonify({"error": "Invalid origin"}), 403
+
     data = request.get_json(silent=True) or {}
     device_name = str(data.get("device_name", "")).strip()
 
     if not device_name or len(device_name) > 100:
-        return jsonify({
-            "error": "A device name (1-100 characters) is required"
-        }), 400
+        return jsonify({"error": "Invalid device name"}), 400
 
     conn = get_db()
     try:
@@ -97,8 +142,54 @@ def create_request():
         conn.close()
 
 
-@app.route("/api/admin/requests", methods=["GET"])
+@app.route("/api/admin/login", methods=["POST", "OPTIONS"])
+def admin_login():
+    if request.method == "OPTIONS":
+        return "", 204
+
+    if not valid_origin():
+        return jsonify({"error": "Invalid origin"}), 403
+
+    data = request.get_json(silent=True) or {}
+    supplied = str(data.get("secret", ""))
+    expected = os.environ.get("ADMIN_SECRET", "")
+
+    if not expected or not hmac.compare_digest(
+        supplied.encode(), expected.encode()
+    ):
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    session.clear()
+    session["admin_authenticated"] = True
+    session["csrf_token"] = secrets.token_urlsafe(32)
+    session.permanent = True
+
+    return jsonify({
+        "status": "logged_in",
+        "csrf_token": session["csrf_token"]
+    })
+
+
+@app.route("/api/admin/logout", methods=["POST", "OPTIONS"])
+def admin_logout():
+    if request.method == "OPTIONS":
+        return "", 204
+
+    if not valid_origin():
+        return jsonify({"error": "Invalid origin"}), 403
+
+    if not admin_required() or not csrf_required():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    session.clear()
+    return jsonify({"status": "logged_out"})
+
+
+@app.route("/api/admin/requests", methods=["GET", "OPTIONS"])
 def list_requests():
+    if request.method == "OPTIONS":
+        return "", 204
+
     if not admin_required():
         return jsonify({"error": "Unauthorized"}), 401
 
@@ -128,19 +219,25 @@ def list_requests():
         conn.close()
 
 
-@app.route("/api/admin/requests/<int:request_id>/decision",
-           methods=["POST"])
+@app.route(
+    "/api/admin/requests/<int:request_id>/decision",
+    methods=["POST", "OPTIONS"]
+)
 def decide_request(request_id):
-    if not admin_required():
+    if request.method == "OPTIONS":
+        return "", 204
+
+    if not valid_origin():
+        return jsonify({"error": "Invalid origin"}), 403
+
+    if not admin_required() or not csrf_required():
         return jsonify({"error": "Unauthorized"}), 401
 
     data = request.get_json(silent=True) or {}
     decision = data.get("decision")
 
     if decision not in ("approved", "denied"):
-        return jsonify({
-            "error": "Decision must be approved or denied"
-        }), 400
+        return jsonify({"error": "Invalid decision"}), 400
 
     conn = get_db()
     try:
@@ -156,9 +253,7 @@ def decide_request(request_id):
         conn.commit()
 
         if row is None:
-            return jsonify({
-                "error": "Request not found or already decided"
-            }), 404
+            return jsonify({"error": "Request not found"}), 404
 
         return jsonify({
             "id": row[0],
